@@ -73,6 +73,12 @@ void setup()
 	// Init the display
 	#ifdef ENABLE_DISPLAY
 	u8g2.begin();
+	u8g2.firstPage();
+	do
+	{
+		u8g2.setFont(u8g2_font_littlemissloudonbold_tr); // 8px
+		u8g2.drawStr(12+4, u8g2.getMaxCharHeight(), "42nibbles");
+	} while (u8g2.nextPage());
 	#endif
 
 	// start ESP32-SvelteKit
@@ -81,6 +87,8 @@ void setup()
 	// Launch the Scale Service
 	scaleService.begin();
 	scaleMqttSettingsService.begin();
+
+	delay(1000);
 }
 
 #ifdef ENABLE_DISPLAY
