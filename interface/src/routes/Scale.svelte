@@ -6,6 +6,7 @@
 	import SettingsCard from '$lib/components/SettingsCard.svelte';
 	import Light from '~icons/tabler/bulb';
 	import Save from '~icons/tabler/device-floppy';
+	import Loader from '~icons/tabler/loader-2';
 	import { socket } from '$lib/stores/socket';
 	import type { ScaleState } from '$lib/types/models';
 
@@ -37,23 +38,28 @@
 		getWeight();
 	});
 
+	let tarePending = $state(false);
+
 	async function tare() {
+		if (tarePending) return;
+		tarePending = true;
 		try {
-			const response = await fetch('/rest/lightState', {
+			const response = await fetch('/rest/scale/tare', {
 				method: 'POST',
 				headers: {
-					Authorization: page.data.features.security ? 'Bearer ' + $user.bearer_token : 'Basic',
-					'Content-Type': 'application/json'
-				},
-				body: JSON.stringify({})
+					Authorization: page.data.features.security ? 'Bearer ' + $user.bearer_token : 'Basic'
+				}
 			});
-			if (response.status == 200) {
-				notifications.success('Tare send.', 3000);
+			if (response.ok) {
+				notifications.success('Tare scheduled.', 3000);
 			} else {
-				notifications.error('User not authorized.', 3000);
+				notifications.error('Tare not authorized.', 3000);
 			}
 		} catch (error) {
 			console.error('Error:', error);
+			notifications.error('Tare failed.', 3000);
+		} finally {
+			tarePending = false;
 		}
 	}
 </script>
@@ -71,8 +77,12 @@
 
 		<span class="block text-5xl font-bold text-right">{scaleState.weight.toFixed(1)}g</span>
 		<div class="grow"></div>
-		<button class="btn btn-primary inline-flex items-center" onclick={tare}
-			><Save class="mr-2 h-5 w-5" /><span>Tare</span></button
+		<button class="btn btn-primary inline-flex items-center" onclick={tare} disabled={tarePending}
+			>{#if tarePending}
+				<Loader class="mr-2 h-5 w-5 animate-spin" />
+			{:else}
+				<Save class="mr-2 h-5 w-5" />
+			{/if}<span>Tare</span></button
 		>
 	</div>
 </SettingsCard>

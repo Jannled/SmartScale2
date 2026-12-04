@@ -31,6 +31,7 @@ const int LOADCELL_DOUT_PIN = LOADCELL_DOUT_PIN_DEF;
 const int LOADCELL_SCK_PIN = LOADCELL_SCK_PIN_DEF;
 const long LOADCELL_OFFSET = 570000;//50682624;
 const long LOADCELL_DIVIDER = 1; //5895655;
+const uint8_t sampleCount = 4;
 HX711 loadcell = HX711();
 
 #ifdef ENABLE_DISPLAY
@@ -132,6 +133,7 @@ void setup()
 	scaleMqttSettingsService.begin();
 
 	delay(1000);
+	loadcell.tare(sampleCount);
 }
 
 #ifdef ENABLE_DISPLAY
@@ -214,8 +216,8 @@ void loop_touch()
 		touchLatched = false;
 		if(touchEndMillis - touchStartMillis < TOUCH_HOLD_TIME)
 		{
-			// TODO handle the tap, e.g. tare the scale
 			ESP_LOGI("👆", "Tap: %d ms", touchEndMillis - touchStartMillis);
+			scaleService.requestTare();
 		}
 	}
 
@@ -234,8 +236,16 @@ void loop()
 
 	loop_touch();
 
+	// Tare the loadcell if requested over the webinterface, must be executed
+	// in the loop as it is the sole owner of the hx711 and tare blocks it
+	if(scaleService.takeTareRequest())
+	{
+		loadcell.tare(4);
+		ESP_LOGI("", "Clearing tare flag, new offset: %ld", loadcell.get_offset());
+	}
+
 	// Read from HX711 ic
-	float reading = loadcell.get_units(4);
+	float reading = loadcell.get_units(2);
 
 	// Put it in JSON and push update to state manager
 	scaleService.update([&](ScaleState &state) {
@@ -255,6 +265,6 @@ void loop()
 
 	counter++;
 
-	// No need to sample at max speed
-	delay(250);
+	// In case an RTOS is active, give other tasks room to breathe
+	delay(50);
 }

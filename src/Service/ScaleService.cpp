@@ -46,6 +46,8 @@ ScaleService::ScaleService(
 	),
 	mqttClient(svelteKit->getMqttClient()),
 	scaleMqttSettingsService(scaleMqttSettingsService),
+	server(server),
+	securityManager(svelteKit->getSecurityManager()),
 	loadcell(loadcell)
 {
 	// configure MQTT callback
@@ -67,9 +69,37 @@ void ScaleService::begin()
 	httpEndpoint.begin();
 	eventEndpoint.begin();
 
+	// Register the tare command endpoint, the tare itself is executed by the
+	// main loop which solely owns the loadcell hardware
+	server->on(SCALE_TARE_ENDPOINT_PATH, HTTP_POST,
+		securityManager->wrapRequest(
+			std::bind(&ScaleService::tareCommand, this, std::placeholders::_1),
+			AuthenticationPredicates::IS_AUTHENTICATED));
+
 	initHardware();
 
 	onConfigUpdated();
+}
+
+void ScaleService::requestTare()
+{
+	// Normal set, since no race condition occurs (we don't care if somebody set this to
+	// true earlier)
+	tareRequested = true;
+}
+
+bool ScaleService::takeTareRequest()
+{
+	// We have to check and set here, so a window for lost updates would be open here, so
+	// we use .exchange()
+	return tareRequested.exchange(false);
+}
+
+int ScaleService::tareCommand(PsychicRequest* request)
+{
+	requestTare();
+	ESP_LOGI("ScaleService", "Tare requested over the webinterface");
+	return request->reply(200);
 }
 
 void ScaleService::onConfigUpdated()

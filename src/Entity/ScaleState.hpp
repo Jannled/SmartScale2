@@ -23,8 +23,6 @@ public:
     static StateUpdateResult mqttUpdate(JsonObject &root, ScaleState &state,
 		const String& originID
 	);
-
-    void tare();
 };
 
 #endif // SCALE_STATE_H

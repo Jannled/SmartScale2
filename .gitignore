@@ -33,3 +33,6 @@ launch.json
 **/*-backups/*.zip
 *.lck
 .history/
+
+# Unknown (maybe opencode or PIO, not sure where the .gitignore.optional and extensions.optional comes from)
+*.optional

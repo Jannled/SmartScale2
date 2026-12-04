@@ -8,16 +8,11 @@ void ScaleState::read(ScaleState &state, JsonObject &root)
 StateUpdateResult ScaleState::update(JsonObject &root, ScaleState &state,
 	const String& originID)
 {
-	if(!root["weight"].is<float>())
+	// The weight is hardware owned and periodically written by the main loop,
+	// clients may therefore never write weights over the network. Commands
+	// belong into dedicated endpoints, e.g. SCALE_TARE_ENDPOINT_PATH
+	if(root["weight"].is<float>())
 		return StateUpdateResult::ERROR;
-
-	const float newValue = root["weight"].as<float>();
-
-	if(newValue != state.weight)
-	{
-		state.weight = newValue;
-		return StateUpdateResult::CHANGED;
-	}
 
 	return StateUpdateResult::UNCHANGED;
 }
@@ -31,11 +26,6 @@ void ScaleState::mqttRead(ScaleState &state, JsonObject &root)
 StateUpdateResult ScaleState::mqttUpdate(JsonObject &root, ScaleState &state,
 	const String& originID)
 {
-	// TODO
+	// Same policy as update for now, MQTT commands are not yet implemented
 	return update(root, state, originID);
-}
-
-void ScaleState::tare()
-{
-	// TODO
 }

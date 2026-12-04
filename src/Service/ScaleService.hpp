@@ -8,7 +8,10 @@
 
 #include <EventEndpoint.h>
 #include <StatefulService.h>
+#include <SecurityManager.h>
 #include <WebSocketServer.h>
+
+#include <atomic>
 
 #include <HX711.h>
 
@@ -18,6 +21,7 @@
 #define SCALE_SETTINGS_ENDPOINT_PATH "/rest/scaleState"
 #define SCALE_SETTINGS_SOCKET_PATH "/ws/scaleState"
 #define SCALE_SETTINGS_EVENT "scale"
+#define SCALE_TARE_ENDPOINT_PATH "/rest/scale/tare"
 
 class ScaleService : public StatefulService<ScaleState>
 {
@@ -37,6 +41,17 @@ public:
 
     void begin();
 
+	/**
+	 * Request a tare of the loadcell, the tare itself is executed by the
+	 * main loop as it solely owns the hardware
+	 */
+	void requestTare();
+
+	/**
+	 * Consume a pending tare request, true if a request was pending
+	 */
+	bool takeTareRequest();
+
 private:
     HttpEndpoint<ScaleState> httpEndpoint;
     EventEndpoint<ScaleState> eventEndpoint;
@@ -45,11 +60,18 @@ private:
     PsychicMqttClient* mqttClient;
     ScaleMqttSettingsService* scaleMqttSettingsService;
 
+	PsychicHttpServer* server;
+	SecurityManager* securityManager;
+
 	HX711* loadcell;
+
+	/** Pending tare request from the webinterface, consumed by the main loop */
+	std::atomic<bool> tareRequested;
 
     void registerConfig();
     void onConfigUpdated();
 	void initHardware();
+	int tareCommand(PsychicRequest* request);
 };
 
 #endif // WEIGHT_SERVICE_H
