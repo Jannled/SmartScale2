@@ -22,23 +22,20 @@
 #include "Service/ScaleService.hpp"
 #include "Service/ScaleMqttSettingsService.hpp"
 
-#define SERIAL_BAUD_RATE 115200
-
 PsychicHttpServer server;
 
 ESP32SvelteKit esp32sveltekit(&server, 70);
 
-const int TOUCH_PIN = 18;
-const int LOADCELL_DOUT_PIN = 10;
-const int LOADCELL_SCK_PIN = 11;
+const int TOUCH_PIN = TOUCH_PIN_DEF;
+const int LOADCELL_DOUT_PIN = LOADCELL_DOUT_PIN_DEF;
+const int LOADCELL_SCK_PIN = LOADCELL_SCK_PIN_DEF;
 const long LOADCELL_OFFSET = 570000;//50682624;
 const long LOADCELL_DIVIDER = 1; //5895655;
 HX711 loadcell = HX711();
 
 #ifdef ENABLE_DISPLAY
-#define OLED_DISPLAY_SDA 22
-#define OLED_DISPLAY_SCL 23
-#define DISPLAY_HEADER_HEIGHT 10
+const int OLED_DISPLAY_SDA = I2C_SDA_DEF;
+const int OLED_DISPLAY_SCL = I2C_SCL_DEF;
 U8G2_SSD1306_128X64_NONAME_2_HW_I2C u8g2(
 	U8G2_R0, 255, OLED_DISPLAY_SCL, OLED_DISPLAY_SDA // rotation, reset, scl, sda
 );
@@ -218,9 +215,7 @@ void loop_touch()
 		if(touchEndMillis - touchStartMillis < TOUCH_HOLD_TIME)
 		{
 			// TODO handle the tap, e.g. tare the scale
-			Serial.print("Touch tap: ");
-			Serial.print(touchEndMillis - touchStartMillis);
-			Serial.println(" ms");
+			ESP_LOGI("👆", "Tap: %d ms", touchEndMillis - touchStartMillis);
 		}
 	}
 
@@ -229,7 +224,7 @@ void loop_touch()
 	{
 		touchHoldReported = true;
 		// TODO handle the hold, e.g. reset the tare
-		Serial.println("Touch & hold");
+		ESP_LOGI("👆", "Touch & hold");
 	}
 }
 
