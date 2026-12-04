@@ -54,13 +54,59 @@ ScaleService scaleService = ScaleService(
 	&scaleMqttSettingsService,
 	&loadcell);
 
+
+// The touch ic emits a pulse that can be shorter than one loop iteration, so
+// both pulse edges are latched in an interrupt and evaluated in the loop()
+const unsigned long TOUCH_HOLD_TIME = 1000; // ms of continuous touch until a touch counts as held
+
+volatile bool touchLatched = false; // a complete touch pulse was latched
+volatile bool touchActive = false; // a touch pulse is currently running (level is HIGH)
+volatile uint32_t touchStartMillis = 0; // timestamp of the pulse start (rising edge)
+volatile uint32_t touchEndMillis = 0; // timestamp of the pulse end (falling edge)
+bool touchHoldReported = false; // the hold event already fired for the current pulse
+
+void IRAM_ATTR onTouchChange()
+{
+	uint32_t now = millis();
+	if(digitalRead(TOUCH_PIN))
+	{
+		touchStartMillis = now;
+		touchActive = true;
+	}
+	else
+	{
+		touchEndMillis = now;
+		touchActive = false;
+		touchLatched = true;
+	}
+}
+
+void power_down()
+{
+	#ifdef ENABLE_DISPLAY
+	u8g2.setPowerSave(1);
+	#endif
+
+	loadcell.power_down();
+}
+
+void power_up()
+{
+	#ifdef ENABLE_DISPLAY
+	u8g2.setPowerSave(0);
+	#endif
+
+	loadcell.power_up();
+}
+
 void setup()
 {
 	// start serial and filesystem
 	Serial.begin(SERIAL_BAUD_RATE);
 
-	// Initialize the touch button
+	// Initialize the touch button, latch its pulse edges with an interrupt
 	pinMode(TOUCH_PIN, INPUT);
+	attachInterrupt(TOUCH_PIN, onTouchChange, CHANGE);
 
 	// Initialize the load cell hardware
 	loadcell.begin(LOADCELL_DOUT_PIN, LOADCELL_SCK_PIN);
@@ -162,12 +208,39 @@ void updateOLED(float reading)
 }
 #endif
 
+void loop_touch()
+{
+	// Handle a completed touch pulse, i.e. a short tap
+	if(touchLatched)
+	{
+		touchHoldReported = false;
+		touchLatched = false;
+		if(touchEndMillis - touchStartMillis < TOUCH_HOLD_TIME)
+		{
+			// TODO handle the tap, e.g. tare the scale
+			Serial.print("Touch tap: ");
+			Serial.print(touchEndMillis - touchStartMillis);
+			Serial.println(" ms");
+		}
+	}
+
+	// Handle a touch that is still running, i.e. touch & hold
+	if(touchActive && !touchHoldReported && millis() - touchStartMillis >= TOUCH_HOLD_TIME)
+	{
+		touchHoldReported = true;
+		// TODO handle the hold, e.g. reset the tare
+		Serial.println("Touch & hold");
+	}
+}
+
 void loop()
 {
 	static unsigned int counter = 0;
 
+	loop_touch();
+
 	// Read from HX711 ic
-	float reading = loadcell.get_units(10);
+	float reading = loadcell.get_units(4);
 
 	// Put it in JSON and push update to state manager
 	scaleService.update([&](ScaleState &state) {
@@ -180,16 +253,13 @@ void loop()
 		return StateUpdateResult::UNCHANGED;
 	}, "loop");
 
-	int touch_result = digitalRead(TOUCH_PIN);
-
 	// Update the OLED display
 	#ifdef ENABLE_DISPLAY
-	updateOLED(touch_result); // TODO DEBUG, REMOVE LATER
-	//updateOLED(reading);
+	updateOLED(reading);
 	#endif
 
 	counter++;
 
 	// No need to sample at max speed
-	delay(500);
+	delay(250);
 }
