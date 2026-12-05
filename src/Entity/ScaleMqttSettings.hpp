@@ -11,7 +11,6 @@ public:
     String mqttPath;
     String name;
     String uniqueId;
-    String stateTopic;
 
     static void read(ScaleMqttSettings &settings, JsonObject &root);
 

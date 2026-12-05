@@ -19,8 +19,7 @@ ScaleMqttSettingsService::ScaleMqttSettingsService(
 		this,
 		sveltekit->getFS(),
 		SCALE_BROKER_SETTINGS_FILE
-	),
-	mqttSettingsService(sveltekit->getMqttSettingsService())
+	)
 {
 	// configure settings service update handler to update LED state
     addUpdateHandler([&](const String &originId) {
@@ -36,9 +35,7 @@ void ScaleMqttSettingsService::begin()
 
 void ScaleMqttSettingsService::onConfigUpdated()
 {
-	// Notify the MQTT client about the updated configuration
-    mqttSettingsService->setStatusTopic(_state.stateTopic);
-
-    // Optionally, you can also log or handle the updated configuration here
-    ESP_LOGI("", "MQTT Configuration updated");
+	// The ScaleService registers its own update handler and will send updated
+	// discovery payloads and topics on its own
+	ESP_LOGI("", "MQTT Configuration updated");
 }

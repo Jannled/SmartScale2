@@ -33,8 +33,7 @@
 	let formErrors = $state({
 		uid: false,
 		path: false,
-		name: false,
-		status_topic: false
+		name: false
 	});
 
 	async function postBrokerSettings() {
@@ -85,14 +84,6 @@
 			formErrors.path = false;
 		}
 
-		// Validate MQTT Status Topic
-		if (brokerSettings.status_topic.length > 64) {
-			valid = false;
-			formErrors.status_topic = true;
-		} else {
-			formErrors.status_topic = false;
-		}
-
 		// Submit JSON to REST API
 		if (valid) {
 			postBrokerSettings();
@@ -129,8 +120,8 @@
 				<div class="alert alert-info my-2 shadow-lg">
 					<Info class="h-6 w-6 shrink-0 stroke-current" />
 					<span
-						>The LED is controllable via MQTT with the demo project designed to work with Home
-						Assistant's auto discovery feature.</span
+						>The scale publishes its weight and a tare button to MQTT, designed to work with
+						Home Assistant's auto discovery feature.</span
 					>
 				</div>
 				<div class="grid w-full grid-cols-1 content-center gap-x-4 gap-y-2 px-4">
@@ -188,25 +179,6 @@
 						<label class="label" for="path">
 							<span class="text-error {formErrors.path ? '' : 'hidden'}"
 								>MQTT path is limited to 64 characters</span
-							>
-						</label>
-					</div>
-					<div>
-						<label class="label" for="status_topic">MQTT Status Topic</label>
-						<input
-							type="text"
-							class="input w-full invalid:border-error invalid:border-2 {formErrors.status_topic
-								? 'border-error border-2'
-								: ''}"
-							bind:value={brokerSettings.status_topic}
-							id="status_topic"
-							min="0"
-							max="64"
-							required
-						/>
-						<label class="label" for="status_topic">
-							<span class="text-error {formErrors.status_topic ? '' : 'hidden'}"
-								>MQTT status topic is limited to 64 characters</span
 							>
 						</label>
 					</div>

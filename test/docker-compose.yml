@@ -1,0 +1,61 @@
+## WARNING This file is not meant to be used in production but only to test
+## certain features of SmartScale2!
+name: smart_scale2_test
+
+volumes:
+  homeassistant-conf:
+    name: homeassistant_conf
+
+  mosquitto-data:
+    name: mosquitto_data
+
+  mosquitto-config:
+    name: mosquitto_config
+
+services:
+  # HomeAssistant
+  homeassistant:
+    container_name: homeassistant
+    image: "ghcr.io/home-assistant/home-assistant:stable"
+    restart: unless-stopped
+
+    ports:
+      - "8123:8123" # outside:inside container
+
+    # mount your volumes here
+    volumes:
+      - /etc/localtime:/etc/localtime:ro
+      - homeassistant-conf:/config
+
+  mqtt:
+    image: eclipse-mosquitto
+    container_name: mqtt
+    restart: unless-stopped
+    ports:
+      - 1883:1883
+    volumes:
+      - mosquitto-data:/mosquitto/data
+      - mosquitto-config:/mosquitto/config
+    configs:
+      - source: mosquitto.conf
+        target: /mosquitto/config/mosquitto.conf
+      - source: mosquitto_passwd
+        target: /mosquitto/config/mosquitto_passwd
+        mode: 0644 # TODO Insecure but easy way around permission issues
+
+    # Add users & password with the following command:
+    # docker exec -it mqtt mosquitto_passwd -c /mosquitto/config/mosquitto_passwd has
+
+configs:
+  homeassistant.conf:
+    file: configuration.yaml
+
+  mosquitto.conf:
+    content: |
+      listener 1883
+      allow_anonymous false
+      password_file /mosquitto/config/mosquitto_passwd
+
+  mosquitto_passwd:
+    content: |
+      has:

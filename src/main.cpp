@@ -240,12 +240,12 @@ void loop()
 	// in the loop as it is the sole owner of the hx711 and tare blocks it
 	if(scaleService.takeTareRequest())
 	{
-		loadcell.tare(4);
-		ESP_LOGI("", "Clearing tare flag, new offset: %ld", loadcell.get_offset());
+		loadcell.tare(sampleCount);
+		ESP_LOGI("main", "Clearing tare flag, new offset: %ld", loadcell.get_offset());
 	}
 
 	// Read from HX711 ic
-	float reading = loadcell.get_units(2);
+	float reading = loadcell.get_units(sampleCount);
 
 	// Put it in JSON and push update to state manager
 	scaleService.update([&](ScaleState &state) {

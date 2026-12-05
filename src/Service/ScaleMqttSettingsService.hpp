@@ -25,7 +25,6 @@ public:
 private:
     HttpEndpoint<ScaleMqttSettings> httpEndpoint;
     FSPersistence<ScaleMqttSettings> fsPersistence;
-    MqttSettingsService *mqttSettingsService;
 };
 
 #endif // SCALE_MQTT_SETTINGS_SERVICE_H

@@ -59,6 +59,7 @@ private:
     WebSocketServer<ScaleState> webSocketServer;
     PsychicMqttClient* mqttClient;
     ScaleMqttSettingsService* scaleMqttSettingsService;
+    MqttSettingsService* mqttSettingsService;
 
 	PsychicHttpServer* server;
 	SecurityManager* securityManager;
@@ -68,10 +69,15 @@ private:
 	/** Pending tare request from the webinterface, consumed by the main loop */
 	std::atomic<bool> tareRequested;
 
+	/** Topic the Home Assistant button publishes the tare command to */
+	String commandTopic;
+
     void registerConfig();
     void onConfigUpdated();
 	void initHardware();
 	int tareCommand(PsychicRequest* request);
+	void onMqttCommand(char* topic, char* payload, int retain, int qos, bool dup);
+	void setEntityMetadata(JsonObject &entity, const String &deviceName, const String &deviceUniqueId, const String &availabilityTopic);
 };
 
 #endif // WEIGHT_SERVICE_H
