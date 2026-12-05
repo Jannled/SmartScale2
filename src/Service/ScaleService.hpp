@@ -72,12 +72,16 @@ private:
 	/** Topic the Home Assistant button publishes the tare command to */
 	String commandTopic;
 
+	/** Unique id the discovery entities were last published with */
+	String previousUniqueId;
+
     void registerConfig();
     void onConfigUpdated();
 	void initHardware();
 	int tareCommand(PsychicRequest* request);
 	void onMqttCommand(char* topic, char* payload, int retain, int qos, bool dup);
 	void setEntityMetadata(JsonObject &entity, const String &deviceName, const String &deviceUniqueId, const String &availabilityTopic);
+	void clearEntityDiscovery(const String &deviceUniqueId);
 };
 
 #endif // WEIGHT_SERVICE_H

@@ -56,10 +56,6 @@ export type ApSettings = {
 	subnet_mask: string;
 };
 
-export type LightState = {
-	led_on: boolean;
-};
-
 export type ScaleState = {
 	weight: number;
 };

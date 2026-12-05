@@ -131,20 +131,26 @@ void ScaleService::registerConfig()
 	String stateTopic = mqttPath + HAS_TOPIC_STATE;
 	String commandTopic = mqttPath + HAS_TOPIC_SET;
 
-	// Clean up stale discovery payloads left behind by earlier firmware
-	// versions, so no orphaned entities stay in Home Assistant
-	mqttClient->publish((mqttPath + HAS_TOPIC_CONFIG).c_str(), 0, true, "", 0);
-	mqttClient->publish(
-		(String(HA_DISCOVERY_PREFIX "/light/") + SettingValue::format("#{unique_id}") + HAS_TOPIC_CONFIG).c_str(),
-		0, true, "", 0);
+	// If the unique id changed, clear the discovery payloads of the entities
+	// that were registered with the previous one, so no ghost entities remain
+	if (previousUniqueId.length() > 0 && previousUniqueId != deviceUniqueId)
+	{
+		clearEntityDiscovery(previousUniqueId);
+	}
+
+	previousUniqueId = deviceUniqueId;
 
 	// Register the weight sensor entity for the Home Assistant auto discovery,
 	// https://www.home-assistant.io/integrations/sensor.mqtt/
+	// The object_id in the discovery topic should equal the unique_id, see
+	// https://www.home-assistant.io/integrations/mqtt/#discovery-topic
 	String sensorConfigTopic = String(HA_DISCOVERY_PREFIX) + "/" + HA_ENTITY_SENSOR
-		+ "/" + deviceUniqueId + "_weight" + HAS_TOPIC_CONFIG;
+		+ "/" + deviceUniqueId + HAS_ENTITY_WEIGHT_SUFFIX + HAS_TOPIC_CONFIG;
 	JsonDocument sensorDoc;
 	JsonObject sensorEntity = sensorDoc.to<JsonObject>();
 	setEntityMetadata(sensorEntity, deviceName, deviceUniqueId, availabilityTopic);
+	sensorEntity["uniq_id"] = deviceUniqueId + HAS_ENTITY_WEIGHT_SUFFIX;
+	sensorEntity["name"] = HA_ENTITY_NAME_WEIGHT;
 	sensorEntity["stat_t"] = stateTopic;
 	sensorEntity["val_tpl"] = "{{ value_json.weight }}";
 	sensorEntity["dev_cla"] = "weight"; // see https://www.home-assistant.io/integrations/sensor/#list-of-available-device-classes
@@ -158,10 +164,12 @@ void ScaleService::registerConfig()
 	// Register the tare button entity for the Home Assistant auto discovery,
 	// https://www.home-assistant.io/integrations/button.mqtt/
 	String buttonConfigTopic = String(HA_DISCOVERY_PREFIX) + "/" + HA_ENTITY_BUTTON
-		+ "/" + deviceUniqueId + "_tare" + HAS_TOPIC_CONFIG;
+		+ "/" + deviceUniqueId + HAS_ENTITY_TARE_SUFFIX + HAS_TOPIC_CONFIG;
 	JsonDocument buttonDoc;
 	JsonObject buttonEntity = buttonDoc.to<JsonObject>();
 	setEntityMetadata(buttonEntity, deviceName, deviceUniqueId, availabilityTopic);
+	buttonEntity["uniq_id"] = deviceUniqueId + HAS_ENTITY_TARE_SUFFIX;
+	buttonEntity["name"] = HA_ENTITY_NAME_TARE;
 	buttonEntity["cmd_t"] = commandTopic;
 	buttonEntity["pl_prs"] = HA_PAYLOAD_TARE;
 	buttonEntity["ic"] = "mdi:scale";
@@ -206,6 +214,7 @@ void ScaleService::setEntityMetadata(JsonObject &entity, const String &deviceNam
 	device["name"] = deviceName;
 	device["mf"] = HA_DEVICE_MANUFACTURER;
 	device["mdl"] = HA_DEVICE_MODEL;
+	device["sn"] = deviceUniqueId;
 	device["sw"] = APP_VERSION;
 
 	JsonObject origin = entity["o"].to<JsonObject>();
@@ -216,6 +225,20 @@ void ScaleService::setEntityMetadata(JsonObject &entity, const String &deviceNam
 	// retained birth and last will messages,
 	// https://www.home-assistant.io/integrations/mqtt/#using-availability-topics
 	entity["avty_t"] = availabilityTopic;
+}
+
+void ScaleService::clearEntityDiscovery(const String &deviceUniqueId)
+{
+	// Publishing an empty retained payload removes a discovered entity,
+	// https://www.home-assistant.io/integrations/mqtt/#discovery-messages
+	mqttClient->publish(
+		(String(HA_DISCOVERY_PREFIX) + "/" + HA_ENTITY_SENSOR + "/"
+			+ deviceUniqueId + HAS_ENTITY_WEIGHT_SUFFIX + HAS_TOPIC_CONFIG).c_str(),
+		0, true, "", 0);
+	mqttClient->publish(
+		(String(HA_DISCOVERY_PREFIX) + "/" + HA_ENTITY_BUTTON + "/"
+			+ deviceUniqueId + HAS_ENTITY_TARE_SUFFIX + HAS_TOPIC_CONFIG).c_str(),
+		0, true, "", 0);
 }
 
 void ScaleService::initHardware()
