@@ -11,6 +11,9 @@ This project is powered by the amazing [ESP32 SvelteKit](https://github.com/thee
 ## Software Features
 - Automatic hotspot with captive portal if no WiFi is found
 - MQTT with auto discovery for HomeAssistant
+- Deep sleep on a long press of the touch button, touching the scale wakes it
+  up again (wake up requires PCB rev. 3, the rev. 2 touch pin cannot wake the
+  ESP32-C6 from deep sleep)
 
 > [!NOTE]
 > Be sure to select `env:esp32-c6-4mb-rev2` or `esp32-c6-4mb-rev3` as the PlatformIO project environment/target

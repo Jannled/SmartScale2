@@ -26,17 +26,19 @@ PsychicHttpServer server;
 
 ESP32SvelteKit esp32sveltekit(&server, 70);
 
-const int TOUCH_PIN = TOUCH_PIN_DEF;
-const int LOADCELL_DOUT_PIN = LOADCELL_DOUT_PIN_DEF;
-const int LOADCELL_SCK_PIN = LOADCELL_SCK_PIN_DEF;
-const long LOADCELL_OFFSET = 570000;//50682624;
-const long LOADCELL_DIVIDER = 1; //5895655;
+const int TOUCH_PIN = PIN_TOUCH;
+const int BB_MODE_PIN = PIN_BUCK_BOOST_MODE;
+const int BATTERY_SENSE_PIN = PIN_BATTERY_SENSE;
+const int LOADCELL_DOUT_PIN = PIN_LOADCELL_DOUT;
+const int LOADCELL_SCK_PIN = PIN_LOADCELL_SCK;
+const long LOADCELL_OFFSET = 0;
+const long LOADCELL_DIVIDER = 1000;
 const uint8_t sampleCount = 4;
 HX711 loadcell = HX711();
 
 #ifdef ENABLE_DISPLAY
-const int OLED_DISPLAY_SDA = I2C_SDA_DEF;
-const int OLED_DISPLAY_SCL = I2C_SCL_DEF;
+const int OLED_DISPLAY_SDA = PIN_I2C_SDA;
+const int OLED_DISPLAY_SCL = PIN_I2C_SCL;
 U8G2_SSD1306_128X64_NONAME_2_HW_I2C u8g2(
 	U8G2_R0, 255, OLED_DISPLAY_SCL, OLED_DISPLAY_SDA // rotation, reset, scl, sda
 );
@@ -62,6 +64,7 @@ volatile bool touchActive = false; // a touch pulse is currently running (level 
 volatile uint32_t touchStartMillis = 0; // timestamp of the pulse start (rising edge)
 volatile uint32_t touchEndMillis = 0; // timestamp of the pulse end (falling edge)
 bool touchHoldReported = false; // the hold event already fired for the current pulse
+bool sleepPending = false; // a long press requested a deep sleep, entered once the pulse ends
 
 void IRAM_ATTR onTouchChange()
 {
@@ -81,19 +84,30 @@ void IRAM_ATTR onTouchChange()
 
 void power_down()
 {
+	// Shutdown the display
 	#ifdef ENABLE_DISPLAY
-	u8g2.setPowerSave(1);
+	u8g2.setPowerSave(1); // https://github.com/olikraus/u8g2/discussions/2116
 	#endif
 
+	// Allow Buck Boost regulator to use PFM mode for better sleep efficiency
+	digitalWrite(BB_MODE_PIN, LOW);
+
+	// Disable loadcell bias voltage
 	loadcell.power_down();
 }
 
 void power_up()
 {
+	// Boot the display
 	#ifdef ENABLE_DISPLAY
 	u8g2.setPowerSave(0);
 	#endif
 
+	// Put Buck Boost Regulator into PWM mode for lower supply noise
+	digitalWrite(BB_MODE_PIN, HIGH);
+
+	// Enable loadcell bias voltage. Loadcells take a couple of seconds to warm up and
+	// settle
 	loadcell.power_up();
 }
 
@@ -105,6 +119,21 @@ void setup()
 	// Initialize the touch button, latch its pulse edges with an interrupt
 	pinMode(TOUCH_PIN, INPUT);
 	attachInterrupt(TOUCH_PIN, onTouchChange, CHANGE);
+
+#if FT_ENABLED(FT_SLEEP)
+	// Wake up from deep sleep on a new touch pulse. The deep sleep itself is
+	// triggered by a long press of the touch button, see loop_touch()
+	esp32sveltekit.getSleepService()->setWakeUpPin(TOUCH_PIN, true);
+
+	// Turn off the display, disable the loadcell bias voltage and let the
+	// buck boost converter run in PFM mode while in deep sleep
+	esp32sveltekit.getSleepService()->attachOnSleepCallback(power_down);
+#endif
+
+	// Control PFM/PWM mode of TPS631000
+	pinMode(BB_MODE_PIN, OUTPUT);
+
+	power_up();
 
 	// Initialize the load cell hardware
 	loadcell.begin(LOADCELL_DOUT_PIN, LOADCELL_SCK_PIN);
@@ -205,6 +234,21 @@ void updateOLED(float reading)
 		);
 	} while (u8g2.nextPage());
 }
+
+// Renders the screen shown while a long press waits for the deep sleep
+void drawSleepScreen()
+{
+	u8g2.firstPage();
+	do
+	{
+		// Draw a big zZz at the top and a hint at the bottom
+		u8g2.setFont(u8g2_font_t0_40b_tr); // 23px
+		u8g2.drawStr(12 + 4, u8g2.getMaxCharHeight(), "zZz");
+
+		u8g2.setFont(u8g2_font_littlemissloudonbold_tr); // 8px
+		u8g2.drawStr(12 + 4, u8g2.getDisplayHeight(), "Powering off");
+	} while (u8g2.nextPage());
+}
 #endif
 
 void loop_touch()
@@ -219,13 +263,21 @@ void loop_touch()
 			ESP_LOGI("👆", "Tap: %d ms", touchEndMillis - touchStartMillis);
 			scaleService.requestTare();
 		}
+		else
+		{
+			// The pulse was at least as long as the hold time, so the deep
+			// sleep is triggered once this pulse is over
+			ESP_LOGI("👆", "Long press released");
+			sleepPending = true;
+		}
 	}
 
 	// Handle a touch that is still running, i.e. touch & hold
 	if(touchActive && !touchHoldReported && millis() - touchStartMillis >= TOUCH_HOLD_TIME)
 	{
 		touchHoldReported = true;
-		// TODO handle the hold, e.g. reset the tare
+		// Schedule the deep sleep, it is entered once the touch is released
+		sleepPending = true;
 		ESP_LOGI("👆", "Touch & hold");
 	}
 }
@@ -236,6 +288,31 @@ void loop()
 
 	loop_touch();
 
+#if FT_ENABLED(FT_SLEEP)
+	// Enter the deep sleep requested by a long press once the touch is
+	// released. Waiting for the release is required because the touch pin is
+	// also the wakeup source: a still pressed button would wake the ESP32 up
+	// again immediately.
+	if(sleepPending)
+	{
+		// Show the power down screen as long as the pulse is still running,
+		// also covering the iteration right before the sleep is entered
+		#ifdef ENABLE_DISPLAY
+		drawSleepScreen();
+		#endif
+
+		if(!touchActive)
+		{
+			// Shuts down WiFi and runs the power down callback before the
+			// deep sleep, this call never returns
+			esp32sveltekit.getSleepService()->sleepNow();
+		}
+
+		delay(50);
+		return;
+	}
+#endif
+
 	// Tare the loadcell if requested over the webinterface, must be executed
 	// in the loop as it is the sole owner of the hx711 and tare blocks it
 	if(scaleService.takeTareRequest())
@@ -245,7 +322,7 @@ void loop()
 	}
 
 	// Read from HX711 ic
-	float reading = loadcell.get_units(sampleCount);
+	float reading = loadcell.get_units(1);
 
 	// Put it in JSON and push update to state manager
 	scaleService.update([&](ScaleState &state) {
