@@ -111,6 +111,83 @@ void power_up()
 	loadcell.power_up();
 }
 
+#if FT_ENABLED(FT_BATTERY)
+// Voltage divider from the schematic: R10 (1M) between +BATT and the sense
+// net and R11 (3.3M) between the net and GND, C8 (100nF) smooths the node
+const float BATTERY_DIVIDER_RATIO = 4.3f / 3.3f;
+const uint8_t BATTERY_SAMPLES = 8; // ADC samples averaged per measurement
+const unsigned long BATTERY_UPDATE_INTERVAL = 10000; // ms between measurements
+
+// Typical open circuit voltages of a single LiPo cell in mV and the matching
+// state of charge in percent
+const float BATTERY_OCV[] = {3300, 3500, 3600, 3700, 3800, 3900, 4000, 4100, 4200};
+const float BATTERY_SOC[] = {0, 3, 8, 16, 30, 48, 70, 88, 100};
+
+#ifdef ENABLE_DISPLAY
+// The siji font provides 10 battery icons from empty (0xE242) to full (0xE24B)
+const char *BATTERY_ICONS[] = {
+	"\uE242", "\uE243", "\uE244", "\uE245", "\uE246",
+	"\uE247", "\uE248", "\uE249", "\uE24A", "\uE24B"
+};
+#endif
+
+/** Maps the open circuit voltage of a LiPo cell onto its state of charge in percent */
+float batterySOC(float voltage)
+{
+	const size_t points = sizeof(BATTERY_OCV) / sizeof(BATTERY_OCV[0]);
+	if(voltage <= BATTERY_OCV[0])
+		return 0;
+	if(voltage >= BATTERY_OCV[points - 1])
+		return 100;
+
+	// Linear interpolation between the two surrounding curve points
+	for(size_t i = 1; i < points; i++)
+	{
+		if(voltage < BATTERY_OCV[i])
+			return BATTERY_SOC[i - 1] + (voltage - BATTERY_OCV[i - 1])
+				* (BATTERY_SOC[i] - BATTERY_SOC[i - 1])
+				/ (BATTERY_OCV[i] - BATTERY_OCV[i - 1]);
+	}
+
+	return 100;
+}
+
+/**
+ * Measures the battery voltage over the voltage divider and pushes the
+ * estimated state of charge to the battery service.
+ */
+void updateBattery()
+{
+	// Average a couple of calibrated ADC samples to smooth out noise
+	uint32_t pinVoltage = 0;
+	for(uint8_t i = 0; i < BATTERY_SAMPLES; i++)
+	{
+		pinVoltage += analogReadMilliVolts(BATTERY_SENSE_PIN);
+	}
+
+	// Undo the voltage divider and map the open circuit voltage onto the
+	// state of charge
+	float batteryVoltage = pinVoltage / (float) BATTERY_SAMPLES * BATTERY_DIVIDER_RATIO;
+	float soc = batterySOC(batteryVoltage);
+
+	ESP_LOGI("🔋", "Battery: %d mV, SoC: %d %%",
+		(int) batteryVoltage, (int) soc);
+
+	esp32sveltekit.getBatteryService()->updateSOC(soc);
+}
+
+/** Measures the battery every BATTERY_UPDATE_INTERVAL, the first call measures immediately */
+void loop_battery()
+{
+	static unsigned long lastMeasurement = 0;
+	if(lastMeasurement == 0 || millis() - lastMeasurement >= BATTERY_UPDATE_INTERVAL)
+	{
+		lastMeasurement = millis();
+		updateBattery();
+	}
+}
+#endif // FT_BATTERY
+
 void setup()
 {
 	// start serial and filesystem
@@ -132,6 +209,14 @@ void setup()
 
 	// Control PFM/PWM mode of TPS631000
 	pinMode(BB_MODE_PIN, OUTPUT);
+
+#if FT_ENABLED(FT_BATTERY)
+	// Initialize the battery measurement
+	analogSetPinAttenuation(BATTERY_SENSE_PIN, ADC_11db);
+
+	// Take the first measurement, so the display shows the actual battery level
+	loop_battery();
+#endif
 
 	power_up();
 
@@ -156,6 +241,21 @@ void setup()
 
 	// start ESP32-SvelteKit
 	esp32sveltekit.begin();
+
+#if FT_ENABLED(FT_BATTERY)
+	// Send the current battery state to clients when they subscribe to the
+	// battery event. The BatteryService only broadcasts on the next periodic
+	// measurement, so a freshly loaded page would otherwise keep showing the
+	// frontend default until then.
+	esp32sveltekit.getSocket()->onSubscribe(EVENT_BATTERY, [&](const String &originId)
+	{
+		JsonDocument doc;
+		doc["soc"] = esp32sveltekit.getBatteryService()->getSOC();
+		doc["charging"] = esp32sveltekit.getBatteryService()->isCharging();
+		JsonObject jsonObject = doc.as<JsonObject>();
+		esp32sveltekit.getSocket()->emitEvent(EVENT_BATTERY, jsonObject, originId.c_str(), true);
+	});
+#endif
 
 	// Launch the Scale Service
 	scaleService.begin();
@@ -204,7 +304,15 @@ void updateOLED(float reading)
 		}
 
 		// Draw battery icon
+#if FT_ENABLED(FT_BATTERY)
+		// With an active battery measurement the icon matches the current
+		// state of charge
+		int soc = esp32sveltekit.getBatteryService()->getSOC();
+		u8g2.drawUTF8(u8g2.getDisplayWidth() - 12, DISPLAY_HEADER_HEIGHT,
+			BATTERY_ICONS[constrain((soc - 5) / 10, 0, 9)]);
+#else
 		u8g2.drawUTF8(u8g2.getDisplayWidth() - 12, DISPLAY_HEADER_HEIGHT, "\uE24B"); // \ue242 - \ue24B
+#endif
 
 		// Draw IP-address
 		u8g2.setFont(u8g2_font_littlemissloudonbold_tr); // 8px
@@ -243,7 +351,7 @@ void drawSleepScreen()
 	{
 		// Draw a big zZz at the top and a hint at the bottom
 		u8g2.setFont(u8g2_font_t0_40b_tr); // 23px
-		u8g2.drawStr(12 + 4, u8g2.getMaxCharHeight(), "zZz");
+		u8g2.drawStr(32, u8g2.getMaxCharHeight() + 2, "zZz");
 
 		u8g2.setFont(u8g2_font_littlemissloudonbold_tr); // 8px
 		u8g2.drawStr(12 + 4, u8g2.getDisplayHeight(), "Powering off");
@@ -287,6 +395,11 @@ void loop()
 	static unsigned int counter = 0;
 
 	loop_touch();
+
+#if FT_ENABLED(FT_BATTERY)
+	// Periodically measure the battery voltage and push the state of charge
+	loop_battery();
+#endif
 
 #if FT_ENABLED(FT_SLEEP)
 	// Enter the deep sleep requested by a long press once the touch is

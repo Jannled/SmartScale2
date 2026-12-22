@@ -14,6 +14,8 @@ This project is powered by the amazing [ESP32 SvelteKit](https://github.com/thee
 - Deep sleep on a long press of the touch button, touching the scale wakes it
   up again (wake up requires PCB rev. 3, the rev. 2 touch pin cannot wake the
   ESP32-C6 from deep sleep)
+- Battery voltage readout over a voltage divider to estimate the state of
+  charge, shown in the web interface and on the display
 
 > [!NOTE]
 > Be sure to select `env:esp32-c6-4mb-rev2` or `esp32-c6-4mb-rev3` as the PlatformIO project environment/target
