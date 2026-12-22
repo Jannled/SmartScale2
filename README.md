@@ -13,7 +13,9 @@ This project is powered by the amazing [ESP32 SvelteKit](https://github.com/thee
 - MQTT with auto discovery for HomeAssistant
 - Deep sleep on a long press of the touch button, touching the scale wakes it
   up again (wake up requires PCB rev. 3, the rev. 2 touch pin cannot wake the
-  ESP32-C6 from deep sleep)
+  ESP32-C6 from deep sleep). Power-off gestures are ignored within the first
+  5 s after boot, so the touch used to wake the scale cannot shut it down
+  again.
 - Battery voltage readout over a voltage divider to estimate the state of
   charge, shown in the web interface and on the display
 

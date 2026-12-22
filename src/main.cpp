@@ -58,6 +58,7 @@ ScaleService scaleService = ScaleService(
 // The touch ic emits a pulse that can be shorter than one loop iteration, so
 // both pulse edges are latched in an interrupt and evaluated in the loop()
 const unsigned long TOUCH_HOLD_TIME = 1000; // ms of continuous touch until a touch counts as held
+const unsigned long TOUCH_SLEEP_GRACE_TIME = 5000; // ms after boot until a long press may power the scale off
 
 volatile bool touchLatched = false; // a complete touch pulse was latched
 volatile bool touchActive = false; // a touch pulse is currently running (level is HIGH)
@@ -65,6 +66,7 @@ volatile uint32_t touchStartMillis = 0; // timestamp of the pulse start (rising 
 volatile uint32_t touchEndMillis = 0; // timestamp of the pulse end (falling edge)
 bool touchHoldReported = false; // the hold event already fired for the current pulse
 bool sleepPending = false; // a long press requested a deep sleep, entered once the pulse ends
+unsigned long sleepGraceEnd = 0; // long presses starting before this time do not power the scale off, set at the end of setup()
 
 void IRAM_ATTR onTouchChange()
 {
@@ -263,6 +265,10 @@ void setup()
 
 	delay(1000);
 	loadcell.tare(sampleCount);
+
+	// Begin the boot grace period, after which a long press may power the
+	// scale off, see TOUCH_SLEEP_GRACE_TIME
+	sleepGraceEnd = millis() + TOUCH_SLEEP_GRACE_TIME;
 }
 
 #ifdef ENABLE_DISPLAY
@@ -371,12 +377,17 @@ void loop_touch()
 			ESP_LOGI("👆", "Tap: %d ms", touchEndMillis - touchStartMillis);
 			scaleService.requestTare();
 		}
-		else
+		else if(touchStartMillis >= sleepGraceEnd)
 		{
-			// The pulse was at least as long as the hold time, so the deep
-			// sleep is triggered once this pulse is over
+			// The pulse was at least as long as the hold time and started
+			// after the boot grace period, so the deep sleep is triggered
+			// once this pulse is over
 			ESP_LOGI("👆", "Long press released");
 			sleepPending = true;
+		}
+		else
+		{
+			ESP_LOGI("🤚", "Long press started during the boot grace period");
 		}
 	}
 
@@ -384,9 +395,16 @@ void loop_touch()
 	if(touchActive && !touchHoldReported && millis() - touchStartMillis >= TOUCH_HOLD_TIME)
 	{
 		touchHoldReported = true;
-		// Schedule the deep sleep, it is entered once the touch is released
-		sleepPending = true;
-		ESP_LOGI("👆", "Touch & hold");
+		if(touchStartMillis >= sleepGraceEnd)
+		{
+			// Schedule the deep sleep, it is entered once the touch is released
+			sleepPending = true;
+			ESP_LOGI("👆", "Touch & hold");
+		}
+		else
+		{
+			ESP_LOGI("🤚", "Hold started during the boot grace period");
+		}
 	}
 }
 
